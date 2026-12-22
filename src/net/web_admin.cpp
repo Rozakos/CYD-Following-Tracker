@@ -107,7 +107,13 @@ void begin(SettingsStore* settings, PlatformStore* platforms,
     // The page never shows the token, so a blank field means "unchanged".
     if (api.length() == 0) api = g_settings->apiKey();
     else if (api == "-")   api = "";
-    g_settings->update(api, ref.toInt(),
+    long refresh = ref.toInt();
+    if (refresh < (long)cfg::MIN_REFRESH_SECONDS ||
+        (unsigned long)refresh > UINT32_MAX / 1000UL) {
+      req->send(400, "text/plain", "refresh_s out of range");
+      return;
+    }
+    g_settings->update(api, (uint32_t)refresh,
                        web_admin_page::accounts_csv(*g_settings),
                        primary, range);
     redirect_to_settings(req);
@@ -121,7 +127,9 @@ void begin(SettingsStore* settings, PlatformStore* platforms,
     platform.trim();
     platform.toLowerCase();
     handle.trim();
-    if (platform.length() && handle.length()) {
+    if (platform.length() && handle.length() &&
+        platform.indexOf(',') < 0 && platform.indexOf('|') < 0 &&
+        handle.indexOf(',') < 0 && handle.indexOf('|') < 0) {
       String csv = web_admin_page::accounts_csv(*g_settings);
       String entry = platform + "|" + handle;
       // Avoid duplicate (platform|handle) entries.

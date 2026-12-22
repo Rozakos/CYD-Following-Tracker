@@ -49,7 +49,7 @@ void uiTask(void*) {
     xSemaphoreTake(g_lvglMu, portMAX_DELAY);
     uint32_t wait = lv_timer_handler();
     if (millis() - lastPoll > 250) {
-      list_screen::tick();
+      if (lv_screen_active() == list_screen::screen()) list_screen::tick();
       detail_screen::tick();
       hero_screen::tick();
       settings_screen::tick();
