@@ -82,10 +82,15 @@ void open_detail_async(void* user_data) {
   char* key = static_cast<char*>(user_data);
   if (!key) return;
   String k(key);
+  free(key);
   int bar = k.indexOf('|');
   if (bar <= 0) return;
   detail_screen::show(g_store, g_platforms,
                       k.substring(0, bar), k.substring(bar + 1));
+}
+
+void on_row_delete(lv_event_t* e) {
+  free(lv_event_get_user_data(e));
 }
 
 // LVGL fires LONG_PRESSED then CLICKED for one long-press gesture; swallow
@@ -100,7 +105,8 @@ void on_row_click(lv_event_t* e) {
   }
   char* key = static_cast<char*>(lv_event_get_user_data(e));
   if (!key) return;
-  lv_async_call(open_detail_async, (void*)key);
+  char* asyncKey = strdup(key);
+  if (asyncKey) lv_async_call(open_detail_async, (void*)asyncKey);
 }
 
 void on_row_long_press(lv_event_t* e) {
@@ -199,6 +205,7 @@ Row make_row(lv_obj_t* parent, const Account& a) {
   char* heapKey = strdup(r.key.c_str());
   lv_obj_add_event_cb(r.obj, on_row_click,      LV_EVENT_CLICKED,      heapKey);
   lv_obj_add_event_cb(r.obj, on_row_long_press, LV_EVENT_LONG_PRESSED, heapKey);
+  lv_obj_add_event_cb(r.obj, on_row_delete,  LV_EVENT_DELETE,      heapKey);
   return r;
 }
 

@@ -199,17 +199,22 @@ bool fetchAccounts(SettingsStore& settings, AccountStore& store,
       a.displayName = (const char*)(doc["display_name"] | ref.handle.c_str());
       a.followers   = doc["followers"] | (long long)-1;
       JsonArrayConst hist = doc["history"].as<JsonArrayConst>();
+      long long first = -1, last = -1;
       if (!hist.isNull()) {
         a.sparkline.reserve(hist.size());
         for (JsonVariantConst v : hist) {
           long long f = v | (long long)-1;
-          if (f >= 0) a.sparkline.push_back((float)f);
+          if (f >= 0) {
+            if (first < 0) first = f;
+            last = f;
+            a.sparkline.push_back((float)f);
+          }
         }
       }
       // List delta over the window the server returned: first -> last point.
       // Falls back to delta_24h when history is unavailable.
-      if (a.sparkline.size() >= 2) {
-        a.delta = (long long)(a.sparkline.back() - a.sparkline.front() + 0.5f);
+      if (a.sparkline.size() >= 2 && first >= 0) {
+        a.delta = last - first;
       } else {
         a.delta = doc["delta_24h"] | (long long)0;
       }
