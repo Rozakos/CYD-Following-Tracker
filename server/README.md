@@ -62,6 +62,11 @@ curl -H "Authorization: Bearer changeme" localhost:8002/social/api/v1/platforms
 
 ## Deploy on rozakos.eu (next to stock-api)
 
+Live since 2026-12-23 in CT 215 `web`: `/home/rozakos/social-api`, unit
+`social-api.service` on 127.0.0.1:8002. The Cloudflare tunnel
+(`/etc/cloudflared/config.yml`, path `/social/api/`) routes to it, so the nginx
+step below only applies to a server that uses nginx.
+
 ```sh
 rsync -a server/ rozakos@rozakos.eu:social-api/ --exclude .venv --exclude data --exclude .env
 ssh rozakos@rozakos.eu

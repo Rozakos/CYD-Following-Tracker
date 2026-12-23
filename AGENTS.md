@@ -94,14 +94,14 @@ Firmware treats platform ids as opaque strings. Adding Instagram, TikTok, X, Tel
 
 ## Not Done Yet
 
-- `server/` is implemented and tested (2026-10-11) but NOT deployed yet: it needs `server/.env` on rozakos.eu (API_SECRET, YOUTUBE_API_KEY, TWITCH_CLIENT_ID/SECRET), the systemd unit and the nginx snippet. `cfg::API_BASE` = `https://rozakos.eu/social/api/v1` (same scheme as stock-api).
+- `server/` is deployed since 2026-12-23 in CT 215 `web` (`/home/rozakos/social-api`, unit `social-api.service`, 127.0.0.1:8002, routed by the Cloudflare tunnel, not nginx). Twitch still needs `TWITCH_CLIENT_ID/SECRET` in its `.env`; YouTube works without a key. `cfg::API_BASE` = `https://rozakos.eu/social/api/v1` (same scheme as stock-api).
 - History only exists from when the server starts tracking an account (YouTube/Twitch expose no past counts).
 - No hardware flash/run has been verified yet, so touch calibration and real ST7789 orientation should still be checked on the device.
 - Runtime icon cache has no eviction policy yet; it only skips writes when free LittleFS space is low.
 
 ## Next Work
 
-- Deploy `server/` on rozakos.eu (see server/README.md) and set the token on the device.
+- Flash the current firmware by USB and set the API token on the device (`http://<device-ip>/settings`).
 - Run on hardware and tune XPT2046 calibration if touch coordinates are off.
 - Add more simulator screenshots for list/detail/hero/settings after UI changes.
 - Consider cache eviction for `/icons/*.png` if many platforms are added.

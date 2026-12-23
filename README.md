@@ -69,4 +69,4 @@ Copy `src/secrets_example.h` to `src/secrets.h` and fill optional first-boot def
 - `LV_USE_OS` must remain `LV_OS_NONE`.
 - ST7789 `cfg.invert` must remain `false`; the flush callback swaps RGB565 bytes with `writePixels(..., true)`.
 - LittleFS is small. Runtime icons are cached opportunistically and skipped when space is low. YouTube and Twitch have built-in firmware fallbacks; new server-added platforms still get icons through `/icon/{platform}` when available.
-- The companion API lives in `server/` (FastAPI). It still has to be deployed on rozakos.eu with YouTube/Twitch keys; until then set `SOCIAL_DEMO=1` and track `demo|anything` to see the device work.
+- The companion API lives in `server/` (FastAPI). It is deployed on rozakos.eu since 2026-12-23. YouTube works without a key; Twitch answers once `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` are in `server/.env`. For a local test set `SOCIAL_DEMO=1` and track `demo|anything`.
