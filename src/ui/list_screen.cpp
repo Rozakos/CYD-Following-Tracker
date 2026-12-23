@@ -93,16 +93,9 @@ void on_row_delete(lv_event_t* e) {
   free(lv_event_get_user_data(e));
 }
 
-// LVGL fires LONG_PRESSED then CLICKED for one long-press gesture; swallow
-// the click that follows a pin toggle.
-bool g_swallow_next_click = false;
-bool g_favourites_dirty   = false;
+bool g_favourites_dirty = false;
 
 void on_row_click(lv_event_t* e) {
-  if (g_swallow_next_click) {
-    g_swallow_next_click = false;
-    return;
-  }
   char* key = static_cast<char*>(lv_event_get_user_data(e));
   if (!key) return;
   char* asyncKey = strdup(key);
@@ -113,8 +106,10 @@ void on_row_long_press(lv_event_t* e) {
   char* key = static_cast<char*>(lv_event_get_user_data(e));
   if (!key || !g_settings) return;
   g_settings->toggleFavourite(String(key));
-  g_swallow_next_click = true;
-  g_favourites_dirty   = true;
+  // No CLICKED on release. A "swallow the next click" flag also ate the next
+  // real tap when the finger had slid off the row.
+  lv_indev_wait_release(lv_indev_active());
+  g_favourites_dirty = true;
 }
 
 Row make_row(lv_obj_t* parent, const Account& a) {
@@ -302,12 +297,18 @@ void rebuild_rows(const std::vector<Account>& in) {
   for (size_t i = 0; i < accts.size(); ++i) {
     const auto& a = accts[i];
     Row& r = g_rows[i];
+    // The name arrives with the first answer, after the row was made.
+    bool fav = g_settings && g_settings->isFavourite(r.key);
+    String label = a.displayName.length() ? a.displayName : a.handle;
+    lv_label_set_text(r.name, (fav ? String("* ") + label : label).c_str());
+    lv_label_set_text(r.sub, a.note.length() ? a.note.c_str() : a.handle.c_str());
     if (!a.fresh) {
       lv_label_set_text(r.count, "—");
       lv_label_set_text(r.delta, "—");
       lv_obj_remove_style(r.delta, &styles::delta_up, 0);
       lv_obj_remove_style(r.delta, &styles::delta_dn, 0);
       lv_obj_add_style(r.delta, &styles::muted, 0);
+      r.spark_n = 0;
       lv_line_set_points(r.spark, r.spark_pts, 0);
       continue;
     }
@@ -325,7 +326,12 @@ void rebuild_rows(const std::vector<Account>& in) {
 }
 
 void refresh_wifi() {
-  if (WiFi.status() == WL_CONNECTED) {
+  // Called four times a second; setting a label redraws it even when equal.
+  static int shown = -1;
+  int up = WiFi.status() == WL_CONNECTED ? 1 : 0;
+  if (up == shown) return;
+  shown = up;
+  if (up) {
     // Just the signal glyph when connected — the dBm number was noise.
     lv_label_set_text(g_wifi_icon, LV_SYMBOL_WIFI);
     lv_obj_set_style_text_color(g_wifi_icon, styles::up_color(), 0);
@@ -337,7 +343,12 @@ void refresh_wifi() {
 
 void update_status(time_t lastUpdate) {
   refresh_wifi();
-  if (lastUpdate == 0) {
+  String problem = g_store->problem();
+  lv_obj_set_style_text_color(g_updated, problem.length() ? lv_color_hex(0xfbbf24)
+                                                         : styles::muted_color(), 0);
+  if (problem.length()) {
+    lv_label_set_text(g_updated, problem.c_str());
+  } else if (lastUpdate == 0) {
     lv_label_set_text(g_updated, "—");
   } else {
     struct tm t;
@@ -455,20 +466,19 @@ lv_obj_t* screen() { return g_scr; }
 
 void tick() {
   if (!g_store) return;
-  static time_t lastSeen = 0;
-  auto accts = g_store->snapshot();
-  time_t lu = g_store->lastUpdate();
+  static uint32_t seen = UINT32_MAX;
+  uint32_t revision = g_store->revision();
   if (g_favourites_dirty) {
     lv_obj_clean(g_list);
     g_rows.clear();
     icons::clearRuntimeCache();
     g_favourites_dirty = false;
-    lastSeen = 0;  // force rebuild below
+    seen = revision - 1;  // force rebuild below
   }
-  if (lu != lastSeen || g_rows.size() != accts.size()) {
-    rebuild_rows(accts);
-    update_status(lu);
-    lastSeen = lu;
+  if (revision != seen) {
+    seen = revision;
+    rebuild_rows(g_store->snapshot());
+    update_status(g_store->lastUpdate());
   } else {
     refresh_wifi();
   }

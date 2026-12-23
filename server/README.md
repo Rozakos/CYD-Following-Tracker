@@ -40,7 +40,9 @@ subscriber counts to 3 significant figures, so big channels move in steps.
 
 ### Platforms
 
-- **youtube**: `@handle`, `handle` or channel id `UC…`. Needs `YOUTUBE_API_KEY`.
+- **youtube**: `@handle`, `handle` or channel id `UC…`. With `YOUTUBE_API_KEY` it uses the
+  Data API, without it the public channel page (~3 MB per lookup, same rounded count; it
+  can break when YouTube changes the page, then the last good count is served as stale).
 - **twitch**: login name. Needs `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`.
 - **demo**: any handle, synthetic numbers with a year of fake history
   (`SOCIAL_DEMO=1`). For trying the device before you have keys.

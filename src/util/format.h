@@ -31,6 +31,9 @@ inline String grouped(long long n) {
 inline String compact(long long n) {
   bool neg = n < 0;
   double v = neg ? -(double)n : (double)n;
+  // Round to what will be printed first, so 999,950 reads "1M", not "1000K".
+  if (v >= 999.5e6)      v = v < 1e9 ? 1e9 : v;
+  else if (v >= 999.5e3) v = v < 1e6 ? 1e6 : v;
   const char* unit = "";
   double scaled = v;
   if (v >= 1e9)      { scaled = v / 1e9; unit = "B"; }

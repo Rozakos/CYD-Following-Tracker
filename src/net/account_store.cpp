@@ -8,6 +8,7 @@ void AccountStore::setAccounts(std::vector<Account> a, time_t epoch) {
   xSemaphoreTake(_mu, portMAX_DELAY);
   _accounts   = std::move(a);
   _lastUpdate = epoch;
+  _revision   = _revision + 1;
   xSemaphoreGive(_mu);
 }
 
@@ -21,6 +22,22 @@ std::vector<Account> AccountStore::snapshot() const {
 time_t AccountStore::lastUpdate() const {
   xSemaphoreTake(_mu, portMAX_DELAY);
   time_t v = _lastUpdate;
+  xSemaphoreGive(_mu);
+  return v;
+}
+
+void AccountStore::setProblem(const String& text) {
+  xSemaphoreTake(_mu, portMAX_DELAY);
+  if (_problem != text) {
+    _problem  = text;
+    _revision = _revision + 1;
+  }
+  xSemaphoreGive(_mu);
+}
+
+String AccountStore::problem() const {
+  xSemaphoreTake(_mu, portMAX_DELAY);
+  String v = _problem;
   xSemaphoreGive(_mu);
   return v;
 }

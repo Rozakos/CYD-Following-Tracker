@@ -24,6 +24,18 @@ void send_json(AsyncWebServerRequest* req, JsonDocument& doc) {
   req->send(200, "application/json", out);
 }
 
+// Both go into the request URL and the settings CSV, and the server refuses
+// anything else anyway (HANDLE_RE).
+bool plain_text(const String& s, size_t max) {
+  size_t start = s.startsWith("@") ? 1 : 0;
+  if (s.length() <= start || s.length() > max) return false;
+  for (size_t i = start; i < s.length(); ++i) {
+    char c = s[i];
+    if (!isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-') return false;
+  }
+  return true;
+}
+
 void redirect_to_settings(AsyncWebServerRequest* req) {
   AsyncWebServerResponse* response = req->beginResponse(303, "text/plain", "");
   response->addHeader("Location", "/settings");
@@ -127,9 +139,12 @@ void begin(SettingsStore* settings, PlatformStore* platforms,
     platform.trim();
     platform.toLowerCase();
     handle.trim();
-    if (platform.length() && handle.length() &&
-        platform.indexOf(',') < 0 && platform.indexOf('|') < 0 &&
-        handle.indexOf(',') < 0 && handle.indexOf('|') < 0) {
+    if (!plain_text(platform, 32) || !plain_text(handle, 64)) {
+      req->send(400, "text/plain",
+                "Use letters, digits, . _ - only (a handle may start with @)");
+      return;
+    }
+    {
       String csv = web_admin_page::accounts_csv(*g_settings);
       String entry = platform + "|" + handle;
       // Avoid duplicate (platform|handle) entries.

@@ -31,7 +31,10 @@ String         g_platform;
 String         g_handle;
 int            g_range_idx = 1;   // default 1M
 uint32_t       g_gen       = 0;
-String         g_shown_range;     // range currently rendered on the chart
+uint32_t       g_done_gen  = 0;   // last request rendered or failed
+uint32_t       g_seen_rev  = 0;   // account data the header shows
+time_t         g_seen_update = 0;
+bool           g_silent    = false;  // current request only refreshes the chart
 
 lv_obj_t* g_scr      = nullptr;
 lv_obj_t* g_icon_box = nullptr;
@@ -39,6 +42,7 @@ lv_obj_t* g_name     = nullptr;
 lv_obj_t* g_count    = nullptr;
 lv_obj_t* g_delta    = nullptr;
 lv_obj_t* g_chart    = nullptr;   // lv_line
+lv_obj_t* g_msg      = nullptr;   // "Loading..." / why the chart is empty
 lv_obj_t* g_ms_label = nullptr;
 lv_obj_t* g_ms_bar   = nullptr;
 lv_obj_t* g_buttons  = nullptr;   // lv_buttonmatrix
@@ -73,8 +77,25 @@ void chart_fill_cb(lv_event_t* e) {
 
 void on_back(lv_event_t*) { lv_screen_load(list_screen::screen()); }
 
-void request_current_range() {
+void show_message(const char* text) {
+  lv_label_set_text(g_msg, text);
+  lv_obj_clear_flag(g_msg, LV_OBJ_FLAG_HIDDEN);
+}
+
+void clear_chart() {
+  g_n = 0;
+  lv_line_set_points(g_chart, g_pts, 0);
+  lv_obj_invalidate(g_chart);
+  lv_label_set_text(g_delta, "—");
+}
+
+void request_current_range(bool silent) {
   if (!g_store) return;
+  g_silent = silent;
+  if (!silent) {
+    clear_chart();
+    show_message("Loading...");
+  }
   g_gen = g_store->requestHistory(g_platform, g_handle,
                                   kRangeTokens[g_range_idx]);
 }
@@ -84,7 +105,7 @@ void on_range(lv_event_t* e) {
   uint32_t id = lv_buttonmatrix_get_selected_button(bm);
   if (id == LV_BUTTONMATRIX_BUTTON_NONE || (int)id >= kRangeCount) return;
   g_range_idx = (int)id;
-  request_current_range();
+  request_current_range(false);
 }
 
 void render_header() {
@@ -119,12 +140,12 @@ void render_header() {
 
 void render_history(const History& h) {
   if (h.values.size() < 2) {
-    g_n = 0;
-    lv_line_set_points(g_chart, g_pts, 0);
-    lv_obj_invalidate(g_chart);
-    lv_label_set_text(g_delta, "—");
+    clear_chart();
+    // The server only knows what it has recorded since it began tracking.
+    show_message("No history yet.\nIt fills in over the next days.");
     return;
   }
+  lv_obj_add_flag(g_msg, LV_OBJ_FLAG_HIDDEN);
   size_t n_in = h.values.size();
   if (n_in > cfg::HISTORY_POINTS) n_in = cfg::HISTORY_POINTS;
   const float* src = &h.values[h.values.size() - n_in];
@@ -251,6 +272,12 @@ void build() {
   lv_obj_set_style_line_color(g_chart, styles::up_color(), 0);
   lv_obj_add_event_cb(g_chart, chart_fill_cb, LV_EVENT_DRAW_MAIN_BEGIN, nullptr);
 
+  g_msg = lv_label_create(g_scr);
+  lv_obj_add_style(g_msg, &styles::muted, 0);
+  lv_obj_set_style_text_align(g_msg, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_width(g_msg, cfg::SCREEN_W - 40);
+  lv_obj_align(g_msg, LV_ALIGN_TOP_MID, 0, 116);
+
   // Milestone block.
   g_ms_label = lv_label_create(g_scr);
   lv_obj_add_style(g_ms_label, &styles::muted, 0);
@@ -295,22 +322,40 @@ void show(AccountStore* store, PlatformStore* platforms,
   g_handle    = handle;
   if (!g_scr) build();
   lv_buttonmatrix_set_button_ctrl(g_buttons, g_range_idx, LV_BUTTONMATRIX_CTRL_CHECKED);
-  g_shown_range = "";
+  g_seen_rev    = g_store->revision();
+  g_seen_update = g_store->lastUpdate();
   render_header();
   lv_label_set_text(g_ms_label, "");
-  g_n = 0;
-  lv_line_set_points(g_chart, g_pts, 0);
-  request_current_range();
+  lv_bar_set_value(g_ms_bar, 0, LV_ANIM_OFF);
+  request_current_range(false);
   lv_screen_load(g_scr);
 }
 
 void tick() {
   if (!active() || !g_store) return;
+  // New counts while the screen is open: header now, chart when it arrives.
+  if (g_store->revision() != g_seen_rev) {
+    g_seen_rev = g_store->revision();
+    render_header();
+    if (g_store->lastUpdate() != g_seen_update) {
+      g_seen_update = g_store->lastUpdate();
+      if (g_done_gen == g_gen) request_current_range(g_n >= 2);
+    }
+  }
+  if (g_done_gen == g_gen) return;        // already rendered
+
+  if (g_store->historyError()) {
+    g_done_gen = g_gen;
+    if (g_silent) return;                 // keep the chart that is there
+    clear_chart();
+    String why = g_store->problem();
+    show_message(why.length() ? (String("Could not load: ") + why).c_str()
+                              : "Could not load. Tap a range to retry.");
+    return;
+  }
   History h = g_store->history();
-  if (h.key != (g_platform + "|" + g_handle)) return;
-  if (h.range == g_shown_range) return;   // already rendered
-  if (h.range != kRangeTokens[g_range_idx]) return;  // stale fetch
-  g_shown_range = h.range;
+  if (h.gen != g_gen) return;             // still fetching
+  g_done_gen = g_gen;
   render_history(h);
 }
 

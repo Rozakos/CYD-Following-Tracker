@@ -18,6 +18,7 @@ struct Account {
   // Absolute change over the configured list window (sparkline first->last).
   long long           delta     = 0;
   bool                fresh     = false;
+  String              note;            // why there is no count, e.g. "not found"
   std::vector<float>  sparkline;       // follower history, oldest -> newest
 
   String key() const { return platform + "|" + handle; }
@@ -35,6 +36,7 @@ struct History {
   // "daily" or "hourly" — drives the X-axis label formatter on the detail
   // screen. Left empty for fallback paths.
   String              interval;
+  uint32_t            gen = 0;   // request this answers
   std::vector<float>  values;       // followers, oldest -> newest
   // Per-point epoch (seconds). Same length as `values` when populated.
   std::vector<time_t> timestamps;
@@ -57,6 +59,13 @@ class AccountStore {
   // Snapshot copy under lock.
   std::vector<Account> snapshot() const;
   time_t               lastUpdate() const;
+
+  // Why refreshes fail, a few words for the status bar; empty = fine.
+  void                 setProblem(const String& text);
+  String               problem() const;
+
+  // Bumped by setAccounts/setProblem; lets the UI skip copying unchanged data.
+  uint32_t             revision() const { return _revision; }
 
   // Detail history (single slot, last fetched).
   void    setHistory(History h);
@@ -85,6 +94,8 @@ class AccountStore {
   mutable SemaphoreHandle_t _mu = nullptr;
   std::vector<Account> _accounts;
   time_t               _lastUpdate = 0;
+  String               _problem;
+  volatile uint32_t    _revision = 0;
   History              _history;
   HistoryRequest       _pendingHistory;
   bool                 _historyPending = false;

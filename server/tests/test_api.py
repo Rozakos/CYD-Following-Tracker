@@ -22,6 +22,16 @@ def upstream(request: httpx.Request) -> httpx.Response:
         if q.get("forHandle") == "@quota":
             return httpx.Response(403, json={"error": {"message": "quotaExceeded"}})
         return httpx.Response(200, json={"items": []})
+    if "www.youtube.com/" in u:
+        page = ('<meta property="og:title" content="Geek &amp; Verse"> "accessibilityLabel":"9 million subscribers" '
+                '"pageHeaderViewModel" "accessibilityLabel":"%s"')
+        known = {"/@small": "2.76 thousand subscribers, 170 videos", "/@one": "1 subscriber, 1 video",
+                 "/@big": "21.5 million subscribers", "/@hidden": "3 videos",
+                 "/channel/UCBJycsmduvYEL83R_U4JriQ": "1,234 subscribers"}
+        if request.url.path == "/@botcheck":
+            return httpx.Response(200, text="<html>Sign in to confirm</html>")
+        return (httpx.Response(200, text=page % known[request.url.path]) if request.url.path in known
+                else httpx.Response(404))
     if "id.twitch.tv/oauth2/token" in u:
         return httpx.Response(200, json={"access_token": "tok", "expires_in": 5000})
     if "helix/users" in u:
@@ -122,3 +132,27 @@ def test_icon_png(client):
 def test_requested_accounts_are_tracked_for_polling(client):
     client.get(f"{P}/social/twitch/pokimane", headers=AUTH)
     assert client.mod.state["store"].active_accounts(3600) == [("twitch", "pokimane")]
+
+def test_youtube_without_key_reads_the_channel_page(client):
+    client.mod.state["platforms"]["youtube"].key = ""
+    get = lambda h: client.get(f"{P}/social/youtube/{h}", headers=AUTH)
+    assert get("@small").json()["followers"] == 2760 and get("@small").json()["display_name"] == "Geek & Verse"
+    assert get("one").json()["followers"] == 1
+    assert get("@big").json()["followers"] == 21_500_000
+    assert get("UCBJycsmduvYEL83R_U4JriQ").json()["followers"] == 1234
+    assert get("@hidden").status_code == 404 and get("@nobody").status_code == 404
+    assert get("@botcheck").status_code == 502     # not "not found": the channel may be fine
+
+def test_channel_id_keeps_its_case_for_the_poller(client):
+    client.get(f"{P}/social/youtube/UCBJycsmduvYEL83R_U4JriQ", headers=AUTH)
+    assert client.mod.state["store"].active_accounts(3600) == [("youtube", "UCBJycsmduvYEL83R_U4JriQ")]
+
+def test_last_recorded_count_survives_a_restart(client):
+    st = client.mod.state["store"]
+    st.add_sample("youtube", "@quota", 77, ts=time.time() - 7200)
+    st.touch("youtube", "@quota", "Quota")
+    j = client.get(f"{P}/social/youtube/@quota", headers=AUTH).json()
+    assert j["followers"] == 77 and j["stale"] is True and j["display_name"] == "Quota"
+
+def test_non_ascii_token_is_refused_not_a_crash(client):
+    assert client.get(f"{P}/platforms", headers={"Authorization": "Bearer é".encode()}).status_code == 401

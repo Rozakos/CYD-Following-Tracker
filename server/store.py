@@ -62,6 +62,12 @@ class Store:
                 (platform, handle, int(ts))).fetchone()
         return row[0] if row else None
 
+    def display_name(self, platform, handle):
+        with self.lock:
+            row = self.db.execute("SELECT display_name FROM accounts WHERE platform=? AND handle=?",
+                                  (platform, handle)).fetchone()
+        return row[0] if row else None
+
     def touch(self, platform, handle, display_name=None):
         with self.lock, self.db:
             self.db.execute(
