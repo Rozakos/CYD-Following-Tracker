@@ -63,8 +63,14 @@ state: dict = {}
 # ── auth ──────────────────────────────────────────────────────────────────────
 def require_token(authorization: str = Header(default="")):
     token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
-    if not API_SECRET or not token or not hmac.compare_digest(token, API_SECRET):
+    if not API_SECRET or not token or not hmac.compare_digest(token.encode(), API_SECRET.encode()):
         raise HTTPException(401, "missing or invalid bearer token")
+
+
+def account_key(platform_id: str, handle: str) -> tuple[str, str]:
+    """Handles ignore case, YouTube channel ids do not: the poller looks accounts
+    up by this key, and a lowercased id does not exist."""
+    return platform_id, handle if plat.CHANNEL_ID_RE.fullmatch(handle) else handle.lower()
 
 
 # ── fetching with cache + stale fallback ─────────────────────────────────────
@@ -75,7 +81,7 @@ async def current(platform_id: str, handle: str) -> dict:
         raise HTTPException(404, f"unknown platform '{platform_id}'")
     if not HANDLE_RE.match(handle):
         raise HTTPException(400, "bad handle")
-    key = (platform_id, handle.lower())
+    key = account_key(platform_id, handle)
     cache = state["cache"]
     hit = cache.get(key)
     if hit and time.time() - hit["at"] < CACHE_TTL:
@@ -93,6 +99,11 @@ async def current(platform_id: str, handle: str) -> dict:
             log.warning("%s/%s upstream failed: %s", platform_id, handle, e)
             if hit:
                 return {**hit, "cached": True, "stale": True}
+            # Nothing in memory (restart): the last recorded count still beats an error.
+            last = state["store"].value_at(*key, time.time())
+            if last is not None:
+                return {"display_name": state["store"].display_name(*key) or handle,
+                        "followers": last, "cached": True, "stale": True}
             raise HTTPException(502, "upstream unavailable")
         entry = {"display_name": prof.display_name, "followers": prof.followers, "at": time.time()}
         cache[key] = entry
@@ -195,7 +206,7 @@ def get_platforms():
 @api.get("/social/{platform}/{handle}", dependencies=[Depends(require_token)])
 async def get_social(platform: str, handle: str, range: str = Query("1w", pattern="^(1w|1mo|3mo|1y|max)$")):
     cur = await current(platform, handle)
-    key = (platform, handle.lower())
+    key = account_key(platform, handle)
     state["store"].touch(*key, cur["display_name"])
     pts = series(key, range, cur["followers"], limit=SPARK_POINTS)
     return {"platform": platform, "handle": handle, "display_name": cur["display_name"],
@@ -210,7 +221,7 @@ async def get_history(platform: str, handle: str,
                       range: str = Query("1mo", pattern="^(1w|1mo|3mo|1y|max)$"),
                       limit: int | None = Query(None, ge=2, le=1000)):
     cur = await current(platform, handle)
-    key = (platform, handle.lower())
+    key = account_key(platform, handle)
     state["store"].touch(*key, cur["display_name"])
     pts = series(key, range, cur["followers"], limit=limit)
     return {"platform": platform, "handle": handle, "range": range, "interval": RANGES[range][2],

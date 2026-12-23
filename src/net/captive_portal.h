@@ -11,6 +11,9 @@ void begin(SettingsStore& settings);
 // Stops the DNS server and web server. Safe to call repeatedly.
 void end();
 
+// True while a phone is on the setup AP or a save is being applied.
+bool busy();
+
 // Must be ticked from the net task to service DNS requests.
 void loop();
 

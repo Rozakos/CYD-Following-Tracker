@@ -101,8 +101,34 @@ void netTask(void*) {
 
   uint32_t lastFetch = 0;
   uint32_t seenRevision = g_settings.revision();
+  uint32_t lastPlatformTry = millis();
+  uint32_t lastSavedNetTry = millis();   // setup AP: last try of the saved WiFi
+  uint32_t linkLostAt      = 0;
   for (;;) {
     captive_portal::loop();
+
+    // Setup AP up although WiFi is saved: the router was off or slow when we
+    // booted (after a power cut it often starts later than the board). Try the
+    // saved network again every 90 s unless a phone is using the portal.
+    if (wifi_mgr::apActive() && g_settings.wifiSsid().length() &&
+        !captive_portal::busy() && millis() - lastSavedNetTry > 90000) {
+      captive_portal::end();
+      wifi_mgr::retrySta(g_settings);
+      if (wifi_mgr::apActive()) captive_portal::begin(g_settings);
+      lastSavedNetTry = millis();
+    }
+    // Lost the link while running: the core reconnects by itself for most
+    // reasons but not all, so nudge it once a minute.
+    if (sta_services_up && !wifi_mgr::connected() && !wifi_mgr::apActive()) {
+      if (linkLostAt == 0) linkLostAt = millis();
+      if (millis() - linkLostAt > 60000) {
+        log_w("[wifi] link down for a minute, reconnecting");
+        WiFi.reconnect();
+        linkLostAt = millis();
+      }
+    } else {
+      linkLostAt = 0;
+    }
 
     if (wifi_mgr::connected()) {
       if (ap_mode_was) {
@@ -110,18 +136,22 @@ void netTask(void*) {
         captive_portal::end();
       }
       bringUpStaServices();
-      if (g_platforms.empty()) fetcher::fetchPlatforms(g_settings, g_platforms);
+      // Was tried on every pass, so an unreachable server got a new TLS
+      // connection four times a second for as long as it stayed down.
+      if (g_platforms.empty() && millis() - lastPlatformTry > 30000) {
+        fetcher::fetchPlatforms(g_settings, g_platforms);
+        lastPlatformTry = millis();
+      }
       if (g_settings.revision() != seenRevision) {   // web admin changed something
         seenRevision = g_settings.revision();
         lastFetch = 0;
+        lastPlatformTry = millis() - 30001;   // maybe a new token
       }
-      if (lastFetch == 0 ||
-          millis() - lastFetch > g_settings.refreshSeconds() * 1000UL) {
-        if (fetcher::fetchAccounts(g_settings, g_accounts, g_platforms)) {
-          lastFetch = millis();
-        } else {
-          lastFetch = millis() - (g_settings.refreshSeconds() * 1000UL) + 5000;
-        }
+      uint32_t every = g_settings.refreshSeconds();
+      if (every > 60 && g_accounts.problem().length()) every = 60;   // retry sooner
+      if (lastFetch == 0 || millis() - lastFetch > every * 1000UL) {
+        fetcher::fetchAccounts(g_settings, g_accounts, g_platforms);
+        lastFetch = millis();
       }
       HistoryRequest hr;
       if (g_accounts.takePendingHistory(hr)) {

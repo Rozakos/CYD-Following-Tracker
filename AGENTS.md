@@ -8,7 +8,7 @@
 - LVGL remains single-threaded behind `g_lvglMu`.
 - `LV_USE_OS = LV_OS_NONE`; do not enable LVGL's FreeRTOS port.
 - ST7789 color is correct with `cfg.invert = false` and `writePixels(..., true)` in the LVGL flush callback.
-- HTTPS fetches intentionally use `WiFiClientSecure::setInsecure()`, `http.useHTTP10(true)`, and `Accept-Encoding: identity`.
+- HTTPS checks the server against the root list in `src/net/tls_ca_cert.h` (same file as CYD-Stock-Ticker; never pin an intermediate, Cloudflare changes them without notice). One keep-alive connection is shared by all requests, so only the network task may call `social_fetcher`. Keep `Accept-Encoding: identity`.
 - Any header using Arduino `String` must include `<Arduino.h>` itself.
 
 ## Companion API Contract
@@ -108,6 +108,9 @@ Firmware treats platform ids as opaque strings. Adding Instagram, TikTok, X, Tel
 
 ## Session log
 
+- **2026-12-23 — Claude (Opus 5.6, Claude Code):** Full review, fw 1.2.0; built and unit-tested, **not run on a board**.
+  Firmware: certificates are now checked (the token went out over `setInsecure()`); one TLS connection per refresh instead of one per account and icon; an unreachable server was retried with a new handshake every 250 ms, now every 30 s; failed refreshes keep the last counts and the status bar says why (`no server`, `token refused`, `cert error`, `no API token`), a bad handle shows `not found` on its row; saved Wi-Fi is retried every 90 s from the setup AP and nudged after a minute without link; settings are written to a new file and swapped in; the detail screen says loading / why it is empty, reloads after each refresh and no longer shows an old chart; a long-press no longer eats the next tap; names appear without a rebuild; 999,950 reads 1M; `/add` accepts only what the server accepts.
+  Server: YouTube works without a key (reads the public channel page); channel ids keep their case (the hourly poller asked for a lowercased id and got 404); after a restart the last recorded count is served when the platform is down; a non-ASCII token gives 401, not 500. 14 tests.
 - **2026-10-11 — Claude (Opus 5.5, Claude Code):** Added `server/` (companion API: YouTube Data API v3, Twitch Helix app token, demo platform with synthetic history, 10-min cache with stale fallback, SQLite history + hourly poller, drawn PNG icons; 10 pytest tests with mocked upstreams). Firmware: `/social` now sends `?range=<list window>` (the List window setting was saved but never sent, so it had no effect); settings revision counter makes the net task refetch immediately after web-admin edits instead of waiting up to the refresh interval; `API_BASE` set to `https://rozakos.eu/social/api/v1`. Verified: `pio test -e native` 5/5, `pio run -e cyd` builds, server tests 10/10, server run live in demo mode.
 
 ## CI (self-hosted Jenkins)
